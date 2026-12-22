@@ -313,6 +313,7 @@ def test_public_demo_host_and_live_calls(client, monkeypatch):
         ).status_code
         == 403
     )
+
     assert (
         client.post(
             "/api/extract/text", headers=host, json={"live": True, "text": "example"}
@@ -339,6 +340,37 @@ def test_public_demo_host_and_live_calls(client, monkeypatch):
         ).status_code
         == 403
     )
+
+
+def test_protected_demo_requires_auth_and_allows_explicit_live(client, monkeypatch):
+    from backend import api
+
+    monkeypatch.setenv("TRAVELRESCUE_PUBLIC_DEMO", "1")
+    monkeypatch.setenv("TRAVELRESCUE_DEMO_PASSWORD", "a" * 40)
+    api._auth_failures.clear()
+    assert client.get("/api/status").status_code == 401
+    assert client.get("/api/status", auth=("demo", "wrong")).status_code == 401
+    assert client.get("/api/status", auth=("demo", "a" * 40)).status_code == 200
+    seen = []
+
+    def fake_extract(extractor, data, live):
+        seen.append(live)
+        return {"bookings": [], "warnings": []}
+
+    monkeypatch.setattr(api, "signed_extraction", fake_extract)
+    result = client.post(
+        "/api/extract/text",
+        auth=("demo", "a" * 40),
+        json={"text": "synthetic", "live": True},
+    )
+    assert result.status_code == 200
+    assert seen == [True]
+    for _ in range(9):
+        assert client.get("/api/status", auth=("demo", "wrong")).status_code == 401
+    assert client.get("/api/status", auth=("demo", "a" * 40)).status_code == 429
+    api._auth_failures.clear()
+    monkeypatch.setenv("TRAVELRESCUE_DEMO_PASSWORD", "short")
+    assert client.get("/api/status").status_code == 503
 
 
 def test_upload_and_paste_reject_invalid_inputs(client):

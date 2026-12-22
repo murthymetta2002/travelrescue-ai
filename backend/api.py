@@ -1,7 +1,13 @@
 """HTTP boundary for the local simulation."""
 
+import base64
+import binascii
 import json
 import os
+import secrets
+import threading
+import time
+from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -29,6 +35,59 @@ SAMPLES = {
 RULES = json.loads((ROOT / "fixtures" / "rules.json").read_text(encoding="utf-8"))
 app = FastAPI(title="TravelRescue AI", version="0.1.0")
 store = Store(ROOT / "runtime" / "travelrescue.sqlite3")
+_auth_failures = deque()
+_auth_lock = threading.Lock()
+
+
+def demo_protected() -> bool:
+    return bool(os.environ.get("TRAVELRESCUE_DEMO_PASSWORD", ""))
+
+
+def public_live_disabled() -> bool:
+    return os.environ.get("TRAVELRESCUE_PUBLIC_DEMO") == "1" and not demo_protected()
+
+
+def demo_auth(request: Request) -> Response | None:
+    password = os.environ.get("TRAVELRESCUE_DEMO_PASSWORD", "")
+    if not password:
+        return None
+    if len(password) < 32 or not password.isascii():
+        return JSONResponse(
+            status_code=503, content={"detail": "Demo access is not configured."}
+        )
+    now = time.monotonic()
+    with _auth_lock:
+        while _auth_failures and _auth_failures[0] <= now - 60:
+            _auth_failures.popleft()
+        if len(_auth_failures) >= 10:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Try again shortly."},
+                headers={"Retry-After": "60"},
+            )
+        try:
+            scheme, encoded = request.headers.get("authorization", "").split(" ", 1)
+            raw = base64.b64decode(encoded, validate=True).decode("utf-8")
+            user, supplied = raw.split(":", 1)
+            valid = (
+                scheme.lower() == "basic"
+                and secrets.compare_digest(user.encode(), b"demo")
+                and secrets.compare_digest(supplied.encode(), password.encode())
+            )
+        except (ValueError, UnicodeError, binascii.Error):
+            valid = False
+        if valid:
+            return None
+        if request.headers.get("authorization"):
+            _auth_failures.append(now)
+    return JSONResponse(
+        status_code=401,
+        content={"detail": "Demo access required."},
+        headers={
+            "WWW-Authenticate": 'Basic realm="TravelRescue demo", charset="UTF-8"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 class RequestSizeLimit:
@@ -114,6 +173,9 @@ async def local_requests(request: Request, call_next):
         return JSONResponse(
             status_code=403, content={"detail": "Use the local TravelRescue address."}
         )
+    auth_response = demo_auth(request)
+    if auth_response is not None:
+        return auth_response
     origin = request.headers.get("origin")
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         if (
@@ -207,7 +269,7 @@ def extract_sample(case_id: str, body: SampleExtraction):
     case = SAMPLES.get(case_id)
     if not case:
         raise HTTPException(404, "Unknown sample.")
-    if body.live and os.environ.get("TRAVELRESCUE_PUBLIC_DEMO") == "1":
+    if body.live and public_live_disabled():
         raise HTTPException(403, "Live extraction is disabled for this public demo.")
     try:
         extracted = signed_extraction(
@@ -232,7 +294,7 @@ def status():
 def extract_upload(file: UploadFile = File(...), live: str = Form("false")):
     if live not in ("true", "false"):
         raise HTTPException(422, "Live extraction must be explicitly true or false.")
-    if live == "true" and os.environ.get("TRAVELRESCUE_PUBLIC_DEMO") == "1":
+    if live == "true" and public_live_disabled():
         raise HTTPException(403, "Live extraction is disabled for this public demo.")
     try:
         return signed_extraction(
@@ -246,7 +308,7 @@ def extract_upload(file: UploadFile = File(...), live: str = Form("false")):
 
 @app.post("/api/extract/text")
 def extract_paste(body: Paste):
-    if body.live and os.environ.get("TRAVELRESCUE_PUBLIC_DEMO") == "1":
+    if body.live and public_live_disabled():
         raise HTTPException(403, "Live extraction is disabled for this public demo.")
     try:
         return signed_extraction(extract_text, body.text, body.live)
@@ -408,7 +470,7 @@ def confirm(identity: str, body: Confirm):
 
 @app.post("/api/trips/{identity}/explain")
 def explain_trip(identity: str, body: Explain):
-    if body.live and os.environ.get("TRAVELRESCUE_PUBLIC_DEMO") == "1":
+    if body.live and public_live_disabled():
         raise HTTPException(403, "Live explanations are disabled for this public demo.")
     revision, raw = draft(identity)
     if revision != body.revision:
