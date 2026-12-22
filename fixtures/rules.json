@@ -1,0 +1,14 @@
+{
+  "currency": "INR",
+  "timezone": "Asia/Kolkata",
+  "transfer_min": 60,
+  "hotel_transfer_min": 30,
+  "activity_buffer_min": 90,
+  "value_of_hour_inr": 400,
+  "terms": {
+    "B1": "If original coach cannot be reached, its full paid fare is at risk. A request before the case refund cutoff may return half the fare, rounded down to whole INR. No automatic refund.",
+    "H1": "Arrival at hotel after hold_until needs written confirmation. The whole room payment may be at risk.",
+    "A1": "If destination arrival plus 90 minutes exceeds activity start, the activity payment is at risk.",
+    "D1": "DEMO ONLY. Review a reported flight arrival delay of at least 360 minutes. Require booking receipt and carrier confirmation of actual delay. Never infer a payout. Cancellations require separate review."
+  }
+}
