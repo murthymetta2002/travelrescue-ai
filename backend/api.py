@@ -1,6 +1,7 @@
 """HTTP boundary for the local simulation."""
 
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -105,7 +106,11 @@ class SampleExtraction(APIModel):
 @app.middleware("http")
 async def local_requests(request: Request, call_next):
     # A Vite dev proxy preserves the browser's Host header by default.
-    if request.url.hostname not in {"127.0.0.1", "localhost", "::1"}:
+    permitted_hosts = {"127.0.0.1", "localhost", "::1"}
+    render_host = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").lower()
+    if render_host and render_host.endswith(".onrender.com"):
+        permitted_hosts.add(render_host)
+    if request.url.hostname not in permitted_hosts:
         return JSONResponse(
             status_code=403, content={"detail": "Use the local TravelRescue address."}
         )
@@ -113,7 +118,11 @@ async def local_requests(request: Request, call_next):
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         if (
             origin is not None
-            and origin != f"{request.url.scheme}://{request.url.netloc}"
+            and origin
+            not in {
+                f"{request.url.scheme}://{request.url.netloc}",
+                f"https://{render_host}" if render_host else "",
+            }
         ) or (request.headers.get("sec-fetch-site") == "cross-site"):
             return JSONResponse(
                 status_code=403,
@@ -198,6 +207,8 @@ def extract_sample(case_id: str, body: SampleExtraction):
     case = SAMPLES.get(case_id)
     if not case:
         raise HTTPException(404, "Unknown sample.")
+    if body.live and os.environ.get("TRAVELRESCUE_PUBLIC_DEMO") == "1":
+        raise HTTPException(403, "Live extraction is disabled for this public demo.")
     try:
         extracted = signed_extraction(
             extract_pdf, (FIXTURES / case["document"]).read_bytes(), body.live
@@ -221,6 +232,8 @@ def status():
 def extract_upload(file: UploadFile = File(...), live: str = Form("false")):
     if live not in ("true", "false"):
         raise HTTPException(422, "Live extraction must be explicitly true or false.")
+    if live == "true" and os.environ.get("TRAVELRESCUE_PUBLIC_DEMO") == "1":
+        raise HTTPException(403, "Live extraction is disabled for this public demo.")
     try:
         return signed_extraction(
             extract_pdf, file.file.read(5 * 1024 * 1024 + 1), live == "true"
@@ -233,6 +246,8 @@ def extract_upload(file: UploadFile = File(...), live: str = Form("false")):
 
 @app.post("/api/extract/text")
 def extract_paste(body: Paste):
+    if body.live and os.environ.get("TRAVELRESCUE_PUBLIC_DEMO") == "1":
+        raise HTTPException(403, "Live extraction is disabled for this public demo.")
     try:
         return signed_extraction(extract_text, body.text, body.live)
     except ExtractionError as exc:
@@ -393,6 +408,8 @@ def confirm(identity: str, body: Confirm):
 
 @app.post("/api/trips/{identity}/explain")
 def explain_trip(identity: str, body: Explain):
+    if body.live and os.environ.get("TRAVELRESCUE_PUBLIC_DEMO") == "1":
+        raise HTTPException(403, "Live explanations are disabled for this public demo.")
     revision, raw = draft(identity)
     if revision != body.revision:
         raise HTTPException(409, "Review the latest trip revision before explaining.")
@@ -415,6 +432,8 @@ def explain_trip(identity: str, body: Explain):
 
 @app.get("/api/plans")
 def list_plans():
+    if os.environ.get("TRAVELRESCUE_PUBLIC_DEMO") == "1":
+        return []
     return store.list_plans()
 
 

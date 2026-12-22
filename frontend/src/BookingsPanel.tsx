@@ -1,6 +1,7 @@
 import { date, money, inputDate, toDate } from "./client";
 import type { Booking, Extraction, Request } from "./types";
 type Props = {
+  offline: boolean;
   req: Request;
   busy: boolean;
   extraction: Extraction | null;
@@ -17,6 +18,7 @@ type Props = {
   completeBookings: () => void;
 };
 export function BookingsPanel({
+  offline,
   req,
   busy,
   extraction,
@@ -72,41 +74,49 @@ export function BookingsPanel({
       </div>
       <details className="import">
         <summary>Import your confirmations</summary>
-        <p>
-          Use text PDF or pasted booking details. A matching sample keeps its
-          scenario. Other receipts open a separate scenario with empty inventory
-          and deadlines.
-        </p>
-        <label>
+        {offline && (
+          <p>
+            Receipt import requires the server. The bundled T01 sample is
+            available for replay.
+          </p>
+        )}
+        <fieldset disabled={offline} className="import-fields">
+          <p>
+            Use text PDF or pasted booking details. A matching sample keeps its
+            scenario. Other receipts open a separate scenario with empty
+            inventory and deadlines.
+          </p>
+          <label>
+            <input
+              type="checkbox"
+              checked={live}
+              onChange={(e) => setLive(e.target.checked)}
+            />{" "}
+            Use live pretrained AI extraction
+          </label>
           <input
-            type="checkbox"
-            checked={live}
-            onChange={(e) => setLive(e.target.checked)}
-          />{" "}
-          Use live pretrained AI extraction
-        </label>
-        <input
-          aria-label="Receipt PDF"
-          type="file"
-          accept="application/pdf"
-          disabled={busy}
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) void importReceipt(f);
-          }}
-        />
-        <textarea
-          placeholder="Paste confirmations here"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-        <button
-          disabled={!text.trim() || busy}
-          onClick={() => void importReceipt()}
-        >
-          Extract text
-        </button>{" "}
-        <button onClick={startManual}>Start manual trip</button>
+            aria-label="Receipt PDF"
+            type="file"
+            accept="application/pdf"
+            disabled={busy}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void importReceipt(f);
+            }}
+          />
+          <textarea
+            placeholder="Paste confirmations here"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <button
+            disabled={!text.trim() || busy}
+            onClick={() => void importReceipt()}
+          >
+            Extract text
+          </button>{" "}
+          <button onClick={startManual}>Start manual trip</button>
+        </fieldset>
       </details>
       {extraction && (
         <div className="source-mode">
@@ -126,72 +136,79 @@ export function BookingsPanel({
           {q}
         </div>
       ))}
-      {req.bookings.map((b, i) => (
-        <article className="booking" key={i}>
-          <div className="booking-top">
-            <span className="kind">
-              {["✈", "↝", "⌂", "◎"][i] ?? "•"} <b>{b.kind}</b>
-            </span>
-            <span>{money(b.paid_inr)}</span>
-          </div>
-          <h3>{b.route || "Enter route"}</h3>
-          <div className="time-row">
-            <span>{date(b.start)}</span>
-            <span>→</span>
-            <span>{date(b.end)}</span>
-          </div>
-          <div className="muted">
-            {b.id} · {b.party} traveller(s)
-          </div>
-          <details>
-            <summary>Review evidence & edit</summary>
-            <div className="fields">
-              {(
-                [
-                  "id",
-                  "kind",
-                  "route",
-                  "start",
-                  "end",
-                  "party",
-                  "paid_inr",
-                ] as const
-              ).map((k) => (
-                <label key={k}>
-                  {k.replace("_", " ")}
-                  <input
-                    value={
-                      k === "start" || k === "end"
-                        ? inputDate(b[k])
-                        : (b[k] ?? "")
-                    }
-                    type={
-                      k === "start" || k === "end"
-                        ? "datetime-local"
-                        : k === "party" || k === "paid_inr"
-                          ? "number"
-                          : "text"
-                    }
-                    onChange={(e) =>
-                      editBooking(i, {
-                        [k]:
-                          k === "party" || k === "paid_inr"
-                            ? e.target.value === ""
-                              ? null
-                              : Number(e.target.value)
-                            : k === "start" || k === "end"
-                              ? toDate(e.target.value)
-                              : e.target.value,
-                      })
-                    }
-                  />
-                  {evidenceFor(b, k)}
-                </label>
-              ))}
+      {req.bookings
+        .map((b, i) => ({ b, i }))
+        .sort(
+          (a, b) =>
+            (a.b.start ? Date.parse(a.b.start) : Infinity) -
+            (b.b.start ? Date.parse(b.b.start) : Infinity),
+        )
+        .map(({ b, i }) => (
+          <article className="booking" key={i}>
+            <div className="booking-top">
+              <span className="kind">
+                <b>{b.kind}</b>
+              </span>
+              <span>{money(b.paid_inr)}</span>
             </div>
-          </details>
-        </article>
-      ))}
+            <h3>{b.route || "Enter route"}</h3>
+            <div className="time-row">
+              <span>{date(b.start)}</span>
+              <span>→</span>
+              <span>{date(b.end)}</span>
+            </div>
+            <div className="muted">
+              {b.id} · {b.party} traveller(s)
+            </div>
+            <details>
+              <summary>Review evidence & edit</summary>
+              <div className="fields">
+                {(
+                  [
+                    "id",
+                    "kind",
+                    "route",
+                    "start",
+                    "end",
+                    "party",
+                    "paid_inr",
+                  ] as const
+                ).map((k) => (
+                  <label key={k}>
+                    {k.replace("_", " ")}
+                    <input
+                      value={
+                        k === "start" || k === "end"
+                          ? inputDate(b[k])
+                          : (b[k] ?? "")
+                      }
+                      type={
+                        k === "start" || k === "end"
+                          ? "datetime-local"
+                          : k === "party" || k === "paid_inr"
+                            ? "number"
+                            : "text"
+                      }
+                      onChange={(e) =>
+                        editBooking(i, {
+                          [k]:
+                            k === "party" || k === "paid_inr"
+                              ? e.target.value === ""
+                                ? null
+                                : Number(e.target.value)
+                              : k === "start" || k === "end"
+                                ? toDate(e.target.value)
+                                : e.target.value,
+                        })
+                      }
+                    />
+                    {evidenceFor(b, k)}
+                  </label>
+                ))}
+              </div>
+            </details>
+          </article>
+        ))}
       {req.bookings.length !== 4 && (
         <button onClick={completeBookings}>
           Complete four bookings manually

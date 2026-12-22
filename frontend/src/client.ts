@@ -1,6 +1,6 @@
 export const money = (n: number | null | undefined) =>
   n == null
-    ? "—"
+    ? "Unknown"
     : new Intl.NumberFormat("en-IN", {
         style: "currency",
         currency: "INR",
@@ -39,6 +39,9 @@ export async function api<T>(
         ? undefined
         : { "Content-Type": "application/json" },
   });
+  if (!response.headers.get("content-type")?.includes("application/json")) {
+    throw new TypeError("API unavailable");
+  }
   const json = await response.json();
   if (!response.ok)
     throw new Error(

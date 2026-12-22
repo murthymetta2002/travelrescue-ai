@@ -12,6 +12,7 @@ type Props = {
   selected?: Option;
   rules: { terms: Record<string, string> } | null;
   explainSelection: (id: string, live: boolean) => void;
+  offline: boolean;
 };
 
 export function RecoveryOptions({
@@ -24,6 +25,7 @@ export function RecoveryOptions({
   selected,
   rules,
   explainSelection,
+  offline,
 }: Props) {
   const status: Record<string, string> = {
     replace: "Connection missed",
@@ -42,7 +44,6 @@ export function RecoveryOptions({
       </div>
       {!d || dirty ? (
         <div className="empty">
-          <div className="empty-icon">↗</div>
           <h3>Ready when your bookings are verified.</h3>
           <p>
             Review your trip, set the disruption and calculate recovery options.
@@ -64,8 +65,12 @@ export function RecoveryOptions({
           </div>
           <div className="metrics">
             <div>
-              <small>Prepaid total</small>
-              <strong>{money(d.total_prepaid_inr)}</strong>
+              <small>New spending</small>
+              <strong>{money(selected?.cash_inr)}</strong>
+            </div>
+            <div>
+              <small>Prepaid at risk</small>
+              <strong>{money(selected?.total_at_risk_inr)}</strong>
             </div>
             <div>
               <small>Possible coach refund</small>
@@ -168,6 +173,7 @@ export function RecoveryOptions({
               guidance={guidance}
               requestLive={() => void explainSelection("", true)}
               showDrafts
+              offline={offline}
             />
           )}
         </>

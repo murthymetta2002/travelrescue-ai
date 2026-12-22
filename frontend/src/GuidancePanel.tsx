@@ -5,10 +5,12 @@ export function GuidancePanel({
   guidance,
   requestLive,
   showDrafts,
+  offline = false,
 }: {
   guidance: Guidance;
   requestLive: () => void;
   showDrafts: boolean;
+  offline?: boolean;
 }) {
   return (
     <div className="guidance">
@@ -39,7 +41,9 @@ export function GuidancePanel({
       <details>
         <summary>Recovery summary</summary>
         <p>{guidance.summary}</p>
-        <button onClick={requestLive}>Generate AI-assisted explanation</button>
+        <button onClick={requestLive} disabled={offline}>
+          Generate AI-assisted explanation
+        </button>
       </details>
       {guidance.warnings.map((warning, index) => (
         <p className="note" key={index}>

@@ -19,6 +19,9 @@ import { RecoveryOptions } from "./RecoveryOptions";
 import { HandoffPanel } from "./HandoffPanel";
 import { ScenarioControls } from "./ScenarioControls";
 import { SavedHistory } from "./SavedHistory";
+import sample from "./offline-sample.json";
+import { recoverOffline } from "./offline";
+import { DeadlineStrip } from "./DeadlineStrip";
 
 function App() {
   const [samples, setSamples] = useState<{ id: string }[]>([]);
@@ -41,6 +44,8 @@ function App() {
     null,
   );
   const [verified, setVerified] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const [changed, setChanged] = useState(false);
   async function perform(task: () => Promise<void>) {
     setBusy(true);
     setError("");
@@ -57,14 +62,28 @@ function App() {
   }
   async function load(id: string, useLive = false) {
     await perform(async () => {
-      const r = await api<{ case: Case; extraction: Extraction }>(
-        "/samples/" + id + (useLive ? "/extract" : ""),
-        useLive ? "POST" : "GET",
-        useLive ? { live: true } : undefined,
-      );
+      let r: { case: Case; extraction: Extraction };
+      try {
+        r = await api<{ case: Case; extraction: Extraction }>(
+          "/samples/" + id + (useLive ? "/extract" : ""),
+          useLive ? "POST" : "GET",
+          useLive ? { live: true } : undefined,
+        );
+        setOffline(false);
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        r = sample as { case: Case; extraction: Extraction };
+        setOffline(true);
+        setSamples([{ id: "T01" }]);
+        setSampleId("T01");
+      }
       setReq({ case: r.case, bookings: r.extraction.bookings });
       setExtraction(r.extraction);
-      setSourceUrl("/api/samples/" + id + "/document");
+      setSourceUrl(
+        useLive || id !== "T01" || r !== sample
+          ? "/api/samples/" + id + "/document"
+          : null,
+      );
       setTrip(null);
       setGuidance(null);
       setSelection("");
@@ -76,13 +95,13 @@ function App() {
   useEffect(() => {
     api<{ id: string }[]>("/samples")
       .then(setSamples)
-      .catch((e) => setError(e.message));
+      .catch(() => {});
     api<{ terms: Record<string, string> }>("/rules")
       .then(setRules)
-      .catch((e) => setError(e.message));
+      .catch(() => {});
     api<SavedPlan[]>("/plans")
       .then(setSavedPlans)
-      .catch((e) => setError(e.message));
+      .catch(() => {});
     void load("T01");
   }, []);
   useEffect(() => {
@@ -119,6 +138,37 @@ function App() {
   async function apply() {
     if (!req || !verified) return;
     await perform(async () => {
+      const flightChanged =
+        !trip ||
+        JSON.stringify(trip.request.case.event) !==
+          JSON.stringify(req.case.event);
+      if (offline) {
+        const decision = recoverOffline(req);
+        const guidance: Guidance = {
+          summary: decision.details,
+          next_actions: [],
+          provider_drafts: [],
+          mode: "offline",
+          warnings: [],
+        };
+        const t: Trip = {
+          id: "offline",
+          revision: (trip?.revision ?? 0) + 1,
+          request: req,
+          decision,
+          guidance,
+        };
+        setTrip(t);
+        setGuidance(guidance);
+        setDirty(false);
+        setSelection("");
+        setSaved(null);
+        if (flightChanged) {
+          setChanged(true);
+          window.setTimeout(() => setChanged(false), 1600);
+        }
+        return;
+      }
       const t = trip
         ? await api<Trip>("/trips/" + trip.id, "PUT", {
             revision: trip.revision,
@@ -134,6 +184,10 @@ function App() {
       setDirty(false);
       setSelection("");
       setSaved(null);
+      if (flightChanged) {
+        setChanged(true);
+        window.setTimeout(() => setChanged(false), 1600);
+      }
     });
   }
   async function importReceipt(file?: File) {
@@ -194,6 +248,16 @@ function App() {
   async function confirm() {
     if (!trip || dirty || !selection || !verified) return;
     await perform(async () => {
+      if (offline) {
+        setSaved({
+          simulation: true,
+          request: trip.request,
+          decision: trip.decision,
+          selected,
+          note: "Temporary offline replay. Export this summary to keep it.",
+        });
+        return;
+      }
       setSaved(
         await api<Record<string, unknown>>(
           "/trips/" + trip.id + "/confirm",
@@ -210,6 +274,11 @@ function App() {
   }
   async function explainSelection(preferredId: string, useLive: boolean) {
     if (!trip || dirty) return;
+    if (offline) {
+      setSelection(preferredId);
+      setSaved(null);
+      return;
+    }
     await perform(async () => {
       const result = await api<Guidance>(
         "/trips/" + trip.id + "/explain",
@@ -330,21 +399,25 @@ function App() {
     <>
       <header>
         <div className="brand">
-          <span className="mark">↗</span>
+          <span className="mark" aria-hidden="true">
+            TR
+          </span>
           <div>
             TravelRescue <b>AI</b>
             <small>TRIP RECOVERY WORKSPACE</small>
           </div>
         </div>
         <div className="simulation">
-          <span /> Synthetic replay · IST
+          <span /> {offline ? "Offline replay" : "Synthetic replay"} · IST
         </div>
       </header>
       <main>
         <div className="intro">
           <div>
-            <div className="eyebrow">RECOVERY ASSISTANT</div>
-            <h1>Get your trip back on track.</h1>
+            <div className="eyebrow">
+              TRIP MONITOR / {req?.case.case_id ?? "LOADING"}
+            </div>
+            <h1>Recovery workspace</h1>
             <p>
               Hyderabad → Delhi → Manali · Review your bookings and find a
               feasible next step.
@@ -368,7 +441,10 @@ function App() {
             <button onClick={() => void load(sampleId)} disabled={busy}>
               Reset replay
             </button>
-            <button onClick={() => void load(sampleId, true)} disabled={busy}>
+            <button
+              onClick={() => void load(sampleId, true)}
+              disabled={busy || offline}
+            >
               Extract sample with AI
             </button>
             {liveStatus && (
@@ -385,6 +461,7 @@ function App() {
             {error}
           </div>
         )}
+        {req && <DeadlineStrip request={req} />}
         <SavedHistory
           savedPlans={savedPlans}
           busy={busy}
@@ -393,8 +470,9 @@ function App() {
         {req && (
           <>
             <fieldset className="operation" disabled={busy}>
-              <div className="workspace">
+              <div className={"workspace " + (changed ? "updated" : "")}>
                 <BookingsPanel
+                  offline={offline}
                   req={req}
                   busy={busy}
                   extraction={extraction}
@@ -424,6 +502,7 @@ function App() {
                     apply={apply}
                   />
                   <RecoveryOptions
+                    offline={offline}
                     req={req}
                     d={d}
                     dirty={dirty}
@@ -438,6 +517,8 @@ function App() {
               </div>
               {d && !dirty && selected && (
                 <HandoffPanel
+                  offline={offline}
+                  key={selected.id}
                   d={d}
                   selected={selected}
                   guidance={guidance}

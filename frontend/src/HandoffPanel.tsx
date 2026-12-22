@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { money } from "./client";
 import type { Decision, Guidance, Option } from "./types";
 import { GuidancePanel } from "./GuidancePanel";
@@ -12,6 +13,7 @@ type Props = {
   explainSelection: (id: string, live: boolean) => void;
   confirm: () => void;
   downloadPlan: (plan: Record<string, unknown>) => void;
+  offline: boolean;
 };
 
 export function HandoffPanel({
@@ -24,7 +26,9 @@ export function HandoffPanel({
   explainSelection,
   confirm,
   downloadPlan,
+  offline,
 }: Props) {
+  const [confirmed, setConfirmed] = useState(false);
   return (
     <section className="panel handoff">
       <div className="section-head">
@@ -48,19 +52,30 @@ export function HandoffPanel({
           guidance={guidance}
           requestLive={() => void explainSelection(selected.id, true)}
           showDrafts
+          offline={offline}
         />
       )}
+      <label className="verify">
+        <input
+          type="checkbox"
+          checked={confirmed}
+          onChange={(event) => setConfirmed(event.target.checked)}
+        />{" "}
+        I confirm this is my preferred plan.
+      </label>
       <button
         className="primary"
         onClick={() => void confirm()}
-        disabled={busy || !!saved || !verified}
+        disabled={busy || !!saved || !verified || !confirmed}
       >
         Save preferred plan
       </button>
       {saved && (
         <>
           <p className="ok">
-            Preferred plan saved locally. No booking has been made.
+            {saved.note
+              ? "Preferred plan confirmed for this session. Export it to keep a copy."
+              : "Preferred plan saved locally. No booking has been made."}
           </p>
           <button onClick={() => downloadPlan(saved)}>
             Download evidence summary ↓

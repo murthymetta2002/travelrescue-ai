@@ -109,4 +109,10 @@ The one-time frozen held-out evaluation passed **336/336 exact extraction fields
 
 The local automated suite contains 83 passing tests. These measurements concern the supplied synthetic dataset, so wider real-world accuracy requires separate evaluation.
 
+### Public demo on Render
+
+The included `render.yaml` and `Dockerfile` deploy the frontend and Python API together as a Render Docker web service. Connect this repository to Render, create a Blueprint from it, and deploy; Render supplies the public service URL. The free service can spin down and its filesystem is temporary, so saved plans can disappear after a restart. Use synthetic data only: this prototype does not provide private accounts or production-grade data isolation.
+
+Public demo mode disables paid live AI calls and the shared saved-plan listing to avoid exposing provider credentials or other visitors' plans. It runs deterministic calculations and offline receipt parsing without API keys. Live DeepSeek/Gemini calls need authenticated access and abuse controls before being enabled on a public service. If the API cannot be reached, the browser loads the bundled T01 offline replay; its confirmed plan exists only in the current browser session unless exported.
+
 See [MVP_PLAN.md](MVP_PLAN.md) for project decisions, the Flarre proposal requirements, scope and evaluation targets.

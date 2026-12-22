@@ -5,6 +5,7 @@
 __pycache__/
 .pytest_cache/
 .ruff_cache/
+.taste-skill/
 *.pyc
 frontend/node_modules/
 frontend/dist/

@@ -296,6 +296,51 @@ def test_origin_and_host_protection(client):
     assert client.post("/api/trips", headers=same_origin, json=body).status_code == 200
 
 
+def test_public_demo_host_and_live_calls(client, monkeypatch):
+    monkeypatch.setenv("RENDER_EXTERNAL_HOSTNAME", "travelrescue.onrender.com")
+    monkeypatch.setenv("TRAVELRESCUE_PUBLIC_DEMO", "1")
+    host = {
+        "Host": "travelrescue.onrender.com",
+        "Origin": "https://travelrescue.onrender.com",
+    }
+    sample = client.get("/api/samples/T01", headers=host).json()
+    body = {"case": sample["case"], "bookings": sample["extraction"]["bookings"]}
+    trip = client.post("/api/trips", headers=host, json=body)
+    assert trip.status_code == 200
+    assert (
+        client.post(
+            "/api/samples/T01/extract", headers=host, json={"live": True}
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/extract/text", headers=host, json={"live": True, "text": "example"}
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/trips/" + trip.json()["id"] + "/explain",
+            headers=host,
+            json={"revision": 1, "live": True},
+        ).status_code
+        == 403
+    )
+    assert client.get("/api/plans", headers=host).json() == []
+    assert (
+        client.post(
+            "/api/trips",
+            headers={
+                "Host": "travelrescue.onrender.com",
+                "Origin": "https://attacker.example",
+            },
+            json=body,
+        ).status_code
+        == 403
+    )
+
+
 def test_upload_and_paste_reject_invalid_inputs(client):
     assert (
         client.post("/api/extract", files={"file": ("x.pdf", b"no PDF")}).status_code
